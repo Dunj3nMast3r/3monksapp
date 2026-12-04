@@ -1,9 +1,11 @@
 -- ==========================================================
--- 3Monks — move every Hinjewadi order to Kharadi
+-- 3Monks — move October's Hinjewadi orders to Kharadi
 -- ==========================================================
 -- Before admins had to pick a branch, an admin's order went to the
 -- first active branch, so Kharadi's orders were saved under Hinjewadi.
--- This moves ALL orders currently under Hinjewadi to Kharadi.
+-- This moves the Hinjewadi orders of October 2026 to Kharadi:
+-- business days 1–31 Oct, i.e. 1 Oct 03:00 to 1 Nov 03:00 India time
+-- (a business day starts at 3 AM). Orders on other dates stay where they are.
 --
 -- Only orders.shop_id changes. Items, amounts, parcel charges, payment
 -- mode, dates and token numbers stay as they are (a day can show the
@@ -19,7 +21,7 @@
 --   sudo docker compose -f docker-compose.prod.yml exec -T postgres \
 --     psql -U postgres -d threemonks -f - < docs/move-hinjewadi-orders-to-kharadi.sql
 --
--- Safe to run again: it only picks up orders still under Hinjewadi.
+-- Safe to run again: it only picks up October orders still under Hinjewadi.
 --
 -- UNDO (puts the moved orders back under Hinjewadi):
 --   BEGIN;
@@ -58,24 +60,27 @@ INSERT INTO order_shop_moves (order_id, from_shop_id, to_shop_id)
 SELECT o.id, o.shop_id, (SELECT id FROM shops WHERE name ILIKE '%kharadi%')
 FROM orders o
 WHERE o.shop_id = (SELECT id FROM shops WHERE name ILIKE '%hinjewadi%')
+  AND o.order_date >= '2026-10-01 03:00' AND o.order_date < '2026-11-01 03:00'
 ON CONFLICT (order_id) DO UPDATE
     SET from_shop_id = EXCLUDED.from_shop_id,
         to_shop_id = EXCLUDED.to_shop_id,
         moved_at = NOW();
 
-UPDATE orders
+UPDATE orders o
 SET shop_id = (SELECT id FROM shops WHERE name ILIKE '%kharadi%')
-WHERE shop_id = (SELECT id FROM shops WHERE name ILIKE '%hinjewadi%');
+WHERE o.shop_id = (SELECT id FROM shops WHERE name ILIKE '%hinjewadi%')
+  AND o.order_date >= '2026-10-01 03:00' AND o.order_date < '2026-11-01 03:00';
 
--- Check: Hinjewadi must have no orders left
+-- Check: Hinjewadi must have no October orders left
 DO $$
 DECLARE
     left_over int;
 BEGIN
-    SELECT COUNT(*) INTO left_over FROM orders
-    WHERE shop_id = (SELECT id FROM shops WHERE name ILIKE '%hinjewadi%');
+    SELECT COUNT(*) INTO left_over FROM orders o
+    WHERE o.shop_id = (SELECT id FROM shops WHERE name ILIKE '%hinjewadi%')
+      AND o.order_date >= '2026-10-01 03:00' AND o.order_date < '2026-11-01 03:00';
     IF left_over <> 0 THEN
-        RAISE EXCEPTION '% orders are still under Hinjewadi; nothing was changed', left_over;
+        RAISE EXCEPTION '% October orders are still under Hinjewadi; nothing was changed', left_over;
     END IF;
 END $$;
 
