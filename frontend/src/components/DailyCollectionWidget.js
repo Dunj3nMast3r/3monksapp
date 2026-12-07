@@ -20,6 +20,62 @@ const Difference = ({ value }) => {
     );
 };
 
+// Shots or Blends total; tapping it lists how many of each item were sold
+const UnitsCard = ({ label, value, onOpen }) => (
+    <div className="stat-card" role="button" tabIndex={0} style={{ cursor: 'pointer' }}
+        title={`See ${label.toLowerCase()} by item`}
+        onClick={onOpen}
+        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } }}>
+        <div className="stat-label">{label}</div>
+        <div className="stat-value">{num(value)}</div>
+        <div style={{ color: 'var(--text-light)', fontSize: '13px' }}>Tap to see each item</div>
+    </div>
+);
+
+const ItemsSold = ({ items, period, branch }) => {
+    const total = items.reduce((sum, item) => sum + num(item.quantity), 0);
+    return (
+        <>
+            <div style={{ color: 'var(--text-light)', fontSize: '13px', marginBottom: '12px' }}>
+                {period}{branch ? ` · ${branch}` : ''}
+            </div>
+            {items.length === 0 ? (
+                <p style={{ margin: 0 }}>Nothing sold in this period.</p>
+            ) : (
+                <div className="table-wrapper">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Item</th>
+                                <th style={{ textAlign: 'right' }}>Qty</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {items.map(item => (
+                                <tr key={`${item.manual}-${item.name}`}>
+                                    <td>
+                                        {item.name}
+                                        {item.manual && (
+                                            <div style={{ color: 'var(--text-light)', fontSize: '12px' }}>
+                                                Manual sales entry, no item detail
+                                            </div>
+                                        )}
+                                    </td>
+                                    <td style={{ textAlign: 'right', fontWeight: 600 }}>{num(item.quantity)}</td>
+                                </tr>
+                            ))}
+                            <tr>
+                                <td style={{ fontWeight: 700 }}>Total</td>
+                                <td style={{ textAlign: 'right', fontWeight: 700 }}>{total}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            )}
+        </>
+    );
+};
+
 /**
  * Day-end reconciliation: shots and blends sold against the cash and UPI
  * collected, branch by branch. Admin only — the API refuses anyone else.
@@ -38,6 +94,8 @@ const DailyCollectionWidget = ({ compact = false }) => {
     // The branch-day whose amount received is being entered
     const [entry, setEntry] = useState(null);
     const [saving, setSaving] = useState(false);
+    // 'shots' or 'blends' while that card's item list is open
+    const [itemsOpen, setItemsOpen] = useState(null);
     // The period and branch the data on screen was loaded for (the inputs may have changed since)
     const [query, setQuery] = useState({ fromDate: today, toDate: today, branch: '' });
 
@@ -298,14 +356,8 @@ const DailyCollectionWidget = ({ compact = false }) => {
                             </div>
                         </div>
                     )}
-                    <div className="stat-card">
-                        <div className="stat-label">Shots</div>
-                        <div className="stat-value">{num(totals.shots)}</div>
-                    </div>
-                    <div className="stat-card">
-                        <div className="stat-label">Blends</div>
-                        <div className="stat-value">{num(totals.blends)}</div>
-                    </div>
+                    <UnitsCard label="Shots" value={totals.shots} onOpen={() => setItemsOpen('shots')} />
+                    <UnitsCard label="Blends" value={totals.blends} onOpen={() => setItemsOpen('blends')} />
                 </div>
             )}
 
@@ -382,6 +434,16 @@ const DailyCollectionWidget = ({ compact = false }) => {
                     </div>
                 </div>
             )}
+
+            <Modal isOpen={!!itemsOpen} onClose={() => setItemsOpen(null)}
+                title={itemsOpen === 'shots' ? '⚡ Shots sold' : '🥤 Blends sold'}>
+                {itemsOpen && data && (
+                    <ItemsSold
+                        items={(data.items || []).filter(item => item.shot === (itemsOpen === 'shots'))}
+                        period={data.fromDate === data.toDate ? data.fromDate : `${data.fromDate} to ${data.toDate}`}
+                        branch={query.branch ? shops.find(s => String(s.id) === String(query.branch))?.name : 'All branches'} />
+                )}
+            </Modal>
 
             <Modal isOpen={!!entry} onClose={() => !saving && setEntry(null)}
                 title={entry ? `Amount received · ${entry.shopName} · ${entry.date}` : ''}>

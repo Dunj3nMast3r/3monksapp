@@ -132,6 +132,26 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
                         @Param("startHour") int startHour);
 
         /**
+         * Units sold per branch and item, cancelled orders left out. A custom blend is
+         * saved under a stand-in product with its real name in customization, so the
+         * item is named by customization when there is one.
+         * Columns: shop_id, category, item name, quantity.
+         */
+        @Query(value = """
+                        SELECT o.shop_id          AS shop_id,
+                               p.category         AS category,
+                               COALESCE(NULLIF(TRIM(oi.customization), ''), p.name) AS item_name,
+                               COALESCE(SUM(oi.quantity), 0) AS quantity
+                        FROM order_items oi
+                        JOIN orders o   ON o.id = oi.order_id
+                        JOIN products p ON p.id = oi.product_id
+                        WHERE o.order_date >= :start AND o.order_date <= :end
+                          AND o.status <> 'CANCELLED'
+                        GROUP BY 1, 2, 3
+                        """, nativeQuery = true)
+        List<Object[]> getItemsSoldBreakdown(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
+        /**
          * Sales per day, cancelled orders left out, for the dashboard trends.
          * Columns: the order date, order count, amount.
          */

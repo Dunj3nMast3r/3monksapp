@@ -28,6 +28,23 @@ public class DailyCollectionResponse {
     /** The whole period summed over the branches shown. */
     private CollectionRow totals;
 
+    /** Units sold per item over the period and branches shown, most sold first. */
+    private List<ItemSold> items;
+
+    /**
+     * One item and how many were sold. {@code shot} tells shots from blends.
+     * Hand-entered days have no item detail and are reported as one line each
+     * for shots and blends, with {@code manual} set.
+     */
+    @Data
+    @Builder
+    public static class ItemSold {
+        private String name;
+        private boolean shot;
+        private boolean manual;
+        private Long quantity;
+    }
+
     /**
      * One reconciliation line. {@code shopId}/{@code shopName} are set on branch
      * rows, {@code date} on day rows, and neither on the totals row.

@@ -167,8 +167,20 @@ public class CollectionService {
             perDay.computeIfAbsent(date, k -> new Bucket()).addUnits(shot, quantity);
         }
 
+        // Units sold per item, summed over the branches shown
+        Map<ItemKey, Long> itemQuantities = new HashMap<>();
+        for (Object[] row : orderRepository.getItemsSoldBreakdown(start, end)) {
+            Long rowShopId = toLong(row[0]);
+            if (!shopNames.containsKey(rowShopId))
+                continue;
+            ItemKey key = new ItemKey(String.valueOf(row[2]), "SHOT".equals(String.valueOf(row[1])));
+            itemQuantities.merge(key, toLong(row[3]), Long::sum);
+        }
+
         // Branches that take orders by hand: the day's entered shots, blends and amount
         Map<Slot, BigDecimal> manualBySlot = new HashMap<>();
+        long manualShots = 0;
+        long manualBlends = 0;
         for (ManualDailySales m : manualRepository.findBySalesDateBetween(fromDate, toDate)) {
             Long manualShopId = m.getShop().getId();
             if (shopId != null && !shopId.equals(manualShopId))
@@ -177,7 +189,22 @@ public class CollectionService {
             perBranch.computeIfAbsent(manualShopId, k -> new Bucket()).addManual(m);
             perDay.computeIfAbsent(m.getSalesDate(), k -> new Bucket()).addManual(m);
             manualBySlot.put(new Slot(manualShopId, m.getSalesDate()), m.getAmount());
+            manualShots += m.getShots();
+            manualBlends += m.getBlends();
         }
+
+        List<DailyCollectionResponse.ItemSold> items = new ArrayList<>();
+        itemQuantities.forEach((key, quantity) -> items.add(DailyCollectionResponse.ItemSold.builder()
+                .name(key.name()).shot(key.shot()).quantity(quantity).build()));
+        items.sort(Comparator.comparing(DailyCollectionResponse.ItemSold::getQuantity).reversed()
+                .thenComparing(DailyCollectionResponse.ItemSold::getName, String.CASE_INSENSITIVE_ORDER));
+        // Hand-entered days only have totals, so they go last as one line each
+        if (manualShots > 0)
+            items.add(DailyCollectionResponse.ItemSold.builder()
+                    .name("Entered by hand").shot(true).manual(true).quantity(manualShots).build());
+        if (manualBlends > 0)
+            items.add(DailyCollectionResponse.ItemSold.builder()
+                    .name("Entered by hand").shot(false).manual(true).quantity(manualBlends).build());
 
         // What was actually received, against what the orders say, per branch-day
         Map<Slot, CollectionActual> actuals = new HashMap<>();
@@ -234,6 +261,7 @@ public class CollectionService {
                 .branches(branches)
                 .days(dayRows)
                 .totals(grand.toRow(null, null, null))
+                .items(items)
                 .build();
     }
 
@@ -247,6 +275,9 @@ public class CollectionService {
     }
 
     private record Slot(Long shopId, LocalDate date) {
+    }
+
+    private record ItemKey(String name, boolean shot) {
     }
 
     /** Running totals for one branch, one day, or the whole period. */
